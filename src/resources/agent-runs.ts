@@ -108,7 +108,9 @@ export class AgentRunStream implements AsyncIterable<AgentSessionEvent> {
             fruitless = 0;
           }
           if (typeof event.turn_id === 'string') runId = event.turn_id;
-          if (SPEECH_EVENTS.has(event.type)) speaking = true;
+          // The turn's last event says so too (`speech: 'pending'`): a stream opened to resume
+          // from after the pending event is sent only that.
+          if (SPEECH_EVENTS.has(event.type) || (STREAM_ENDING_EVENTS.has(event.type) && event.speech === 'pending')) speaking = true;
           if (event.type === SPEECH_DONE_EVENT) speaking = false;
           if (STREAM_ENDING_EVENTS.has(event.type) || event.type === SPEECH_DONE_EVENT) ended = true;
           yield event;

@@ -2273,7 +2273,8 @@ export interface AgentRunNarrationEvent extends AgentSessionEvent {
 
 /**
  * A spoken run's speech is not over as its turn ends: sent right before the turn's last event,
- * whether or not any audio came first. The stream goes on to `ragwalla.turn.speech.done`.
+ * whether or not any audio came first, and that last event then carries `speech: 'pending'`. The
+ * stream goes on to `ragwalla.turn.speech.done`.
  */
 export interface AgentRunSpeechPendingEvent extends AgentSessionEvent {
   type: 'ragwalla.turn.speech.pending';

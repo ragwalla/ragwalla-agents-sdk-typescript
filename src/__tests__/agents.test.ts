@@ -410,6 +410,24 @@ describe('AgentsResource', () => {
         expect(getStream.mock.calls[0][1]).toMatchObject({ headers: { 'Last-Event-ID': 'evt_run_1_2_0' } });
       });
 
+      it('resumes a stream it opened after the pending event, by the turn\'s last event', async () => {
+        // `runs.events` from after `speech.pending`: the turn's end is all it is sent before it drops.
+        const responses = [
+          sse([{ id: 'evt_run_1_2_0', type: 'agent.session.turn.completed', speech: 'pending' }]),
+          sse([
+            { id: 'evt_run_1_3_0', type: 'ragwalla.turn.audio', part: 0, final: true },
+            { id: 'evt_run_1_4_0', type: 'ragwalla.turn.speech.done' },
+          ]),
+        ];
+        const getStream = jest.fn(async (..._args: unknown[]) => ({ abort: () => {}, response: responses.shift()! }));
+        (client as any).getStream = getStream;
+        const stream = await agents.runs.events('agent_123', 'run_1', { lastEventId: 'evt_run_1_1_0' });
+        (stream as any).delay = async () => {};
+        expect(await types(stream)).toEqual(['agent.session.turn.completed', 'ragwalla.turn.audio', 'ragwalla.turn.speech.done']);
+        expect(getStream).toHaveBeenCalledTimes(2);
+        expect(getStream.mock.calls[1][1]).toMatchObject({ headers: { 'Last-Event-ID': 'evt_run_1_2_0' } });
+      });
+
       it('does not reconnect for an agent whose voice is off, though the request said spoken', async () => {
         const getStream = jest.fn();
         (client as any).getStream = getStream;
