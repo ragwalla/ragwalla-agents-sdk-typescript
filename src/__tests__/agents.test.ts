@@ -386,6 +386,41 @@ describe('AgentsResource', () => {
         expect(await types(await agents.runs.stream('agent_123', { input: 'Hi', spoken: true }))).toEqual(['agent.session.turn.completed']);
         expect(getStream).not.toHaveBeenCalled();
       });
+
+      it('resumes a stream that closed after the text and before the first audio, once', async () => {
+        // The first clip is late and nothing was narrated: the turn's end is all the first
+        // connection brought, with the run's word that its speech is pending.
+        const getStream = jest.fn(async (..._args: unknown[]) => ({ abort: () => {}, response: sse([
+          { id: 'evt_run_1_3_0', type: 'ragwalla.turn.audio', part: 0, final: true },
+          { id: 'evt_run_1_4_0', type: 'ragwalla.turn.speech.done' },
+        ]) }));
+        (client as any).getStream = getStream;
+        (client as any).postStream = jest.fn(async () => ({ abort: () => {}, response: sse([
+          { id: 'evt_run_1_0_0', type: 'agent.session.turn.output_text.delta', delta: 'Hello.' },
+          { id: 'evt_run_1_1_0', type: 'ragwalla.turn.speech.pending' },
+          { id: 'evt_run_1_2_0', type: 'agent.session.turn.completed' },
+        ]) }));
+        const stream = await agents.runs.stream('agent_123', { input: 'Hi', spoken: true });
+        (stream as any).delay = async () => {};
+        expect(await types(stream)).toEqual([
+          'agent.session.turn.output_text.delta', 'ragwalla.turn.speech.pending', 'agent.session.turn.completed',
+          'ragwalla.turn.audio', 'ragwalla.turn.speech.done',
+        ]);
+        expect(getStream).toHaveBeenCalledTimes(1);
+        expect(getStream.mock.calls[0][1]).toMatchObject({ headers: { 'Last-Event-ID': 'evt_run_1_2_0' } });
+      });
+
+      it('does not reconnect for an agent whose voice is off, though the request said spoken', async () => {
+        const getStream = jest.fn();
+        (client as any).getStream = getStream;
+        (client as any).postStream = jest.fn(async () => ({ abort: () => {}, response: sse([
+          { id: 'evt_run_1_0_0', type: 'agent.session.turn.output_text.delta', delta: 'Hello.' },
+          { id: 'evt_run_1_1_0', type: 'agent.session.turn.completed' },
+        ]) }));
+        const stream = await agents.runs.stream('agent_123', { input: 'Hi', spoken: true });
+        expect(await types(stream)).toEqual(['agent.session.turn.output_text.delta', 'agent.session.turn.completed']);
+        expect(getStream).not.toHaveBeenCalled();
+      });
     });
   });
 });

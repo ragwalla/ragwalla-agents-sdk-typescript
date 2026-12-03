@@ -469,7 +469,8 @@ for await (const event of stream) {
 ```
 
 The stream goes on past `agent.session.turn.completed`, since the end of the answer is said after
-it is written, and ends with `ragwalla.turn.speech.done`. A run that is waited for
+it is written, and ends with `ragwalla.turn.speech.done`; `ragwalla.turn.speech.pending` comes
+right before the turn's end, so a stream that drops there, even before the first clip, is resumed. A run that is waited for
 (`runs.create`) answers once the answer has been said, and lists the parts as `run.audio`. An
 agent with no voice, or set to `never`, runs the request and speaks nothing. Speech to text is
 yours to do before the run (`client.audio.transcriptions`, or the device's own dictation).

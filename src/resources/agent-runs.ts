@@ -16,7 +16,12 @@ const STREAM_ENDING_EVENTS = new Set([
  * has shown that the run is spoken, only this event ends it.
  */
 const SPEECH_DONE_EVENT = 'ragwalla.turn.speech.done';
-const SPEECH_EVENTS = new Set(['ragwalla.turn.audio', 'ragwalla.turn.narration']);
+/**
+ * What shows a run is being said. A run whose speech outlasts its turn says so right before the
+ * turn's end (`ragwalla.turn.speech.pending`), so a stream lost after that end is resumed even
+ * where no audio had come yet.
+ */
+const SPEECH_EVENTS = new Set(['ragwalla.turn.speech.pending', 'ragwalla.turn.audio', 'ragwalla.turn.narration']);
 
 /** How long to wait before reconnecting until the stream says (`retry:`). */
 const DEFAULT_RECONNECT_MS = 1_000;

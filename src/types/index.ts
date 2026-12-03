@@ -2220,7 +2220,7 @@ export type AgentRunAudio = Omit<MessageAudio, 'direction'> & { message_id: stri
  * An event of a streamed run: the session events OpenAI's Agents API defines
  * (`agent.session.turn.created`, `agent.session.turn.output_text.delta`, `agent.session.idle`, ...),
  * and for a spoken run (`spoken`) Ragwalla's own: `ragwalla.turn.audio`,
- * `ragwalla.turn.narration` and `ragwalla.turn.speech.done`.
+ * `ragwalla.turn.narration`, `ragwalla.turn.speech.pending` and `ragwalla.turn.speech.done`.
  */
 export interface AgentSessionEvent {
   type: string;
@@ -2269,6 +2269,15 @@ export interface AgentRunNarrationEvent extends AgentSessionEvent {
   text: string;
   content_type: string;
   data: string;
+}
+
+/**
+ * A spoken run's speech is not over as its turn ends: sent right before the turn's last event,
+ * whether or not any audio came first. The stream goes on to `ragwalla.turn.speech.done`.
+ */
+export interface AgentRunSpeechPendingEvent extends AgentSessionEvent {
+  type: 'ragwalla.turn.speech.pending';
+  turn_id: string;
 }
 
 /** A spoken run's speech is over: the last event of its stream. */
