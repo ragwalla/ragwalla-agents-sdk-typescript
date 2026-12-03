@@ -326,5 +326,66 @@ describe('AgentsResource', () => {
       await agents.runs.create('agent_123', { input: 'Hi', narration: 'hold', background: true });
       expect(client.post.mock.calls.at(-1)![1]).toEqual({ input: 'Hi', narration: 'hold', mode: 'background' });
     });
+
+    describe('a spoken run', () => {
+      const sse = (events: Array<{ id: string; type: string; [key: string]: unknown }>) => new Response(
+        events.map(({ id, ...event }) => `id: ${id}\nevent: ${event.type}\ndata: ${JSON.stringify({ event_id: id, turn_id: 'run_1', ...event })}\n\n`).join(''),
+      );
+      const types = async (stream: AsyncIterable<{ type: string }>) => {
+        const seen: string[] = [];
+        for await (const event of stream) seen.push(event.type);
+        return seen;
+      };
+
+      it('says so in its body', async () => {
+        client.post.mockResolvedValue({});
+        await agents.runs.create('agent_123', { input: 'Hi', spoken: true });
+        expect(client.post.mock.calls.at(-1)![1]).toEqual({ input: 'Hi', spoken: true, mode: 'wait' });
+      });
+
+      it('reads its stream past the turn\'s end, to the end of its speech', async () => {
+        const getStream = jest.fn();
+        (client as any).getStream = getStream;
+        (client as any).postStream = jest.fn(async () => ({ abort: () => {}, response: sse([
+          { id: 'evt_run_1_1_0', type: 'ragwalla.turn.audio', part: 0, final: false },
+          { id: 'evt_run_1_2_0', type: 'agent.session.turn.completed' },
+          { id: 'evt_run_1_3_0', type: 'ragwalla.turn.audio', part: 1, final: true },
+          { id: 'evt_run_1_4_0', type: 'ragwalla.turn.speech.done' },
+        ]) }));
+        const stream = await agents.runs.stream('agent_123', { input: 'Hi', spoken: true });
+        expect(await types(stream)).toEqual([
+          'ragwalla.turn.audio', 'agent.session.turn.completed', 'ragwalla.turn.audio', 'ragwalla.turn.speech.done',
+        ]);
+        expect(getStream).not.toHaveBeenCalled();
+      });
+
+      it('resumes a stream that closed while the run was still being said, and not one that was never spoken', async () => {
+        const getStream = jest.fn(async (..._args: unknown[]) => ({ abort: () => {}, response: sse([
+          { id: 'evt_run_1_3_0', type: 'ragwalla.turn.audio', part: 1, final: true },
+          { id: 'evt_run_1_4_0', type: 'ragwalla.turn.speech.done' },
+        ]) }));
+        (client as any).getStream = getStream;
+        (client as any).postStream = jest.fn(async () => ({ abort: () => {}, response: sse([
+          { id: 'evt_run_1_1_0', type: 'ragwalla.turn.audio', part: 0, final: false },
+          { id: 'evt_run_1_2_0', type: 'agent.session.turn.completed' },
+        ]) }));
+        const stream = await agents.runs.stream('agent_123', { input: 'Hi', spoken: true });
+        (stream as any).delay = async () => {};
+        expect(await types(stream)).toEqual([
+          'ragwalla.turn.audio', 'agent.session.turn.completed', 'ragwalla.turn.audio', 'ragwalla.turn.speech.done',
+        ]);
+        expect(getStream).toHaveBeenCalledTimes(1);
+        expect(getStream.mock.calls[0][0]).toBe('/v1/agents/agent_123/runs/run_1/events');
+        expect(getStream.mock.calls[0][1]).toMatchObject({ headers: { 'Last-Event-ID': 'evt_run_1_2_0' } });
+
+        // An agent that speaks nothing ends the stream at its turn's end.
+        getStream.mockClear();
+        (client as any).postStream = jest.fn(async () => ({ abort: () => {}, response: sse([
+          { id: 'evt_run_1_2_0', type: 'agent.session.turn.completed' },
+        ]) }));
+        expect(await types(await agents.runs.stream('agent_123', { input: 'Hi', spoken: true }))).toEqual(['agent.session.turn.completed']);
+        expect(getStream).not.toHaveBeenCalled();
+      });
+    });
   });
 });
