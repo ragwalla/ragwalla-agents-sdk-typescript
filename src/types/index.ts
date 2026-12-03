@@ -2072,6 +2072,15 @@ export interface CreateAgentRunParams {
    * the text as it arrives (`TurnNarration`).
    */
   narration?: TurnNarration;
+  /**
+   * The input was spoken (dictated on the client) and the client plays the answer's audio. Where
+   * the agent's `voice` speaks a spoken turn's answer (`reply_with_audio` `always` or
+   * `when_spoken_to`), the run's is spoken: its stream sends each part as a
+   * `ragwalla.turn.audio` event and goes on past the turn's end to `ragwalla.turn.speech.done`,
+   * a run that is waited for answers once the answer has been said, and the run lists the parts
+   * as `audio`. An agent with no voice, or set to `never`, runs it and speaks nothing.
+   */
+  spoken?: boolean;
 }
 
 /** One model call of a run, in milliseconds since the run's request was received. */
@@ -2196,11 +2205,22 @@ export interface AgentRun {
    * through a stored assistant, or one whose first model call has not ended.
    */
   timing: AgentRunTiming | null;
+  /**
+   * The audio the run's answer was said as, each message's parts in order (`messages.audio`
+   * fetches a part by its `url`). Null for a run that did not ask to be spoken (`spoken`), and
+   * empty for one that asked and was not; absent on an endpoint from before spoken runs.
+   */
+  audio?: AgentRunAudio[] | null;
 }
+
+/** One part of the audio of a message a spoken run wrote. */
+export type AgentRunAudio = Omit<MessageAudio, 'direction'> & { message_id: string };
 
 /**
  * An event of a streamed run: the session events OpenAI's Agents API defines
- * (`agent.session.turn.created`, `agent.session.turn.output_text.delta`, `agent.session.idle`, ...).
+ * (`agent.session.turn.created`, `agent.session.turn.output_text.delta`, `agent.session.idle`, ...),
+ * and for a spoken run (`spoken`) Ragwalla's own: `ragwalla.turn.audio`,
+ * `ragwalla.turn.narration`, `ragwalla.turn.speech.pending` and `ragwalla.turn.speech.done`.
  */
 export interface AgentSessionEvent {
   type: string;
@@ -2216,6 +2236,55 @@ export interface AgentSessionTextDeltaEvent extends AgentSessionEvent {
   output_index: number;
   content_index: number;
   delta: string;
+}
+
+/**
+ * A part of a spoken run's answer, as its audio becomes ready or fails. An answer is said while
+ * it is written, so `parts` is the count so far and only `final` says a part is the message's
+ * last. Parts are played in the order they arrive.
+ */
+export interface AgentRunAudioEvent extends AgentSessionEvent {
+  type: 'ragwalla.turn.audio';
+  turn_id: string;
+  /** The message the part belongs to. */
+  item_id: string;
+  part: number;
+  parts: number;
+  /** The last event of the message's audio: its last part, the part that failed, or its end. */
+  final: boolean;
+  /** `ended`: the message's audio is over with no further part (no `url`). */
+  status: 'ready' | 'failed' | 'ended';
+  /** What the part says, where the answer is said as it is written. */
+  text: string | null;
+  /** The authenticated route that serves a ready part (`messages.audio` fetches it). */
+  url: string | null;
+  content_type: string | null;
+  error: { code: string; message: string } | null;
+}
+
+/** A line a spoken run says while it works: heard once, live, its audio inline (base64). */
+export interface AgentRunNarrationEvent extends AgentSessionEvent {
+  type: 'ragwalla.turn.narration';
+  turn_id: string;
+  text: string;
+  content_type: string;
+  data: string;
+}
+
+/**
+ * A spoken run's speech is not over as its turn ends: sent right before the turn's last event,
+ * whether or not any audio came first, and that last event then carries `speech: 'pending'`. The
+ * stream goes on to `ragwalla.turn.speech.done`.
+ */
+export interface AgentRunSpeechPendingEvent extends AgentSessionEvent {
+  type: 'ragwalla.turn.speech.pending';
+  turn_id: string;
+}
+
+/** A spoken run's speech is over: the last event of its stream. */
+export interface AgentRunSpeechDoneEvent extends AgentSessionEvent {
+  type: 'ragwalla.turn.speech.done';
+  turn_id: string;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -11,6 +11,18 @@ const STREAM_ENDING_EVENTS = new Set([
   'agent.session.requires_action',
 ]);
 
+/**
+ * A spoken run's stream goes on past its turn's end, to the end of its speech: once the stream
+ * has shown that the run is spoken, only this event ends it.
+ */
+const SPEECH_DONE_EVENT = 'ragwalla.turn.speech.done';
+/**
+ * What shows a run is being said. A run whose speech outlasts its turn says so right before the
+ * turn's end (`ragwalla.turn.speech.pending`), so a stream lost after that end is resumed even
+ * where no audio had come yet.
+ */
+const SPEECH_EVENTS = new Set(['ragwalla.turn.speech.pending', 'ragwalla.turn.audio', 'ragwalla.turn.narration']);
+
 /** How long to wait before reconnecting until the stream says (`retry:`). */
 const DEFAULT_RECONNECT_MS = 1_000;
 
@@ -36,7 +48,8 @@ export interface AgentRunStreamOptions {
  * (`for await`) or, by a server that passes the stream on to its own client, as the bytes it
  * arrived as (`toReadableStream()`), heartbeats included. Read it one way, once.
  *
- * The stream ends when the run ends or waits on its client for function results. Leaving it
+ * The stream ends when the run ends or waits on its client for function results; a spoken run's
+ * (`spoken: true`) ends when its speech does, after the turn's own end. Leaving it
  * (a `break`, `abort()`) closes the connection; the run carries on, to be read with
  * `runs.retrieve`.
  *
@@ -81,6 +94,8 @@ export class AgentRunStream implements AsyncIterable<AgentSessionEvent> {
     let reconnectMs = DEFAULT_RECONNECT_MS;
     let runId: string | null = this.resumedFrom?.runId ?? null;
     let fruitless = 0;
+    // The run is being said: its stream has more to send after its turn's end.
+    let speaking = false;
     for (;;) {
       let ended = false;
       let dropped: unknown = null;
@@ -93,14 +108,20 @@ export class AgentRunStream implements AsyncIterable<AgentSessionEvent> {
             fruitless = 0;
           }
           if (typeof event.turn_id === 'string') runId = event.turn_id;
-          if (STREAM_ENDING_EVENTS.has(event.type)) ended = true;
+          // The turn's last event says so too (`speech: 'pending'`): a stream opened to resume
+          // from after the pending event is sent only that.
+          if (SPEECH_EVENTS.has(event.type) || (STREAM_ENDING_EVENTS.has(event.type) && event.speech === 'pending')) speaking = true;
+          if (event.type === SPEECH_DONE_EVENT) speaking = false;
+          if (STREAM_ENDING_EVENTS.has(event.type) || event.type === SPEECH_DONE_EVENT) ended = true;
           yield event;
         }
       } catch (error) {
         if (this.closed) return;
         dropped = error;
       }
-      if (ended || this.closed) return;
+      // A stream that closed after its turn's end is over, unless the run was still being said:
+      // its stream ends with its speech, so the rest of its audio is resumed.
+      if (this.closed || (ended && !speaking)) return;
       // A stream with no ids (or no run yet) cannot be resumed: it ends as it ended.
       if (runId === null || lastEventId === '') {
         if (dropped !== null) throw dropped;

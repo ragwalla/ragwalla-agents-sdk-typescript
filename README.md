@@ -448,6 +448,37 @@ ws.sendMessage({ role: 'user', content: 'Where is order A1?', narration: 'stream
 This option is about the answer's text. The `narration` event is something else: a line a spoken
 turn says aloud while its tools run.
 
+### A spoken run
+
+Tell a run its input was spoken and that your client plays audio, and an agent whose `voice`
+speaks a spoken turn's answer (`reply_with_audio: 'always'` or `'when_spoken_to'`) says it: the
+answer is spoken while it is written, a short line is said before a tool call, and a status line
+while long work is under way.
+
+```typescript
+const stream = await client.agents.runs.stream(agentId, { input: transcript, spoken: true });
+for await (const event of stream) {
+  if (event.type === 'ragwalla.turn.audio' && event.status === 'ready') {
+    // A part of the answer's audio: fetch it with your key and play the parts in order.
+    const audio = await client.messages.audio(event.session_id as string, event.item_id as string, event.part as number);
+    enqueue(audio);
+  } else if (event.type === 'ragwalla.turn.narration') {
+    enqueueBase64(event.data as string, event.content_type as string); // said once, live
+  }
+}
+```
+
+The stream goes on past `agent.session.turn.completed`, since the end of the answer is said after
+it is written, and ends with `ragwalla.turn.speech.done`; `ragwalla.turn.speech.pending` comes
+right before the turn's end, so a stream that drops there, even before the first clip, is resumed. A run that is waited for
+(`runs.create`) answers once the answer has been said, and lists the parts as `run.audio`. An
+agent with no voice, or set to `never`, runs the request and speaks nothing. Speech to text is
+yours to do before the run (`client.audio.transcriptions`, or the device's own dictation).
+
+This is Ragwalla's own route. Through the OpenAI-compatible Agents API (sessions, `agent/<id>`)
+there is no audio, as with OpenAI: build the voice pipeline on the client, with
+`client.audio.transcriptions` and `client.audio.speech` around the agent's text.
+
 ### Where a run's time went
 
 A run records its moments, in milliseconds since Ragwalla received its request, so the time to
